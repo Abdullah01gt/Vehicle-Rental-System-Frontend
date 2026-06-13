@@ -54,46 +54,57 @@ export default function VehicleDetail() {
   const totalDays   = startDate && endDate ? Math.ceil((endDate - startDate) / 86400000) : 0
   const totalAmount = totalDays * (vehicle?.pricePerDay || 0)
 
-  const handleBook = async () => {
-    if (!user) { toast.error('Please login to book'); navigate('/login'); return }
-    if (totalDays < 1) { toast.error('Select valid pickup and return dates'); return }
+ const handleBook = async () => {
+  if (!user) { toast.error('Please login to book'); navigate('/login'); return }
+  if (totalDays < 1) { toast.error('Select valid pickup and return dates'); return }
 
-    setBookLoading(true)
-    try {
-      const { data: booking } = await API.post('/bookings', {
-        vehicleId: id, startDate, endDate, pickupLocation: pickup || vehicle?.location?.address,
-      })
+  setBookLoading(true)
+  try {
+    
+    const { data: bookingResponse } = await API.post('/bookings', {
+      vehicleId: id,
+      startDate,
+      endDate,
+      pickupLocation: pickup || vehicle?.location?.address,
+    })
 
-      const { data: order } = await API.post('/payments/create-order', { bookingId: booking._id })
+    const bookingId = bookingResponse.booking._id  // ✅ correct
 
-      const loaded = await loadRazorpay()
-      if (!loaded) { toast.error('Payment gateway failed to load'); setBookLoading(false); return }
+    
+    const { data: order } = await API.post('/payments/create-order', {
+      bookingId: bookingId  // ✅ passing correct ID now
+    })
 
-      const rzp = new window.Razorpay({
-        key: order.key,
-        amount: order.order.amount,
-        currency: 'INR',
-        name: 'DriveIndia Rentals',
-        description: `${vehicle.make} ${vehicle.model} — ${totalDays} days`,
-        order_id: order.order.id,
-        handler: async (response) => {
-          try {
-            await API.post('/payments/verify', { ...response, bookingId: booking._id })
-            toast.success('🎉 Payment successful! Booking confirmed.')
-            navigate(`/bookings/${booking._id}`)
-          } catch { toast.error('Payment verification failed') }
-        },
-        prefill: { name: user.name, email: user.email },
-        theme: { color: '#e94560' },
-        modal: { ondismiss: () => setBookLoading(false) },
-      })
-      rzp.open()
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Booking failed')
-      setBookLoading(false)
-    }
+
+    const loaded = await loadRazorpay()
+    if (!loaded) { toast.error('Payment gateway failed to load'); setBookLoading(false); return }
+
+    
+    const rzp = new window.Razorpay({
+      key: order.key,
+      amount: order.order.amount,
+      currency: 'INR',
+      name: 'DriveIndia Rentals',
+      description: `${vehicle.make} ${vehicle.model} — ${totalDays} days`,
+      order_id: order.order.id,
+      handler: async (response) => {
+        try {
+          await API.post('/payments/verify', { ...response, bookingId: bookingId })
+          toast.success('🎉 Payment successful! Booking confirmed.')
+          navigate(`/bookings/${bookingId}`)  // ✅ correct ID
+        } catch { toast.error('Payment verification failed') }
+      },
+      prefill: { name: user.name, email: user.email },
+      theme: { color: '#e94560' },
+      modal: { ondismiss: () => setBookLoading(false) },
+    })
+    rzp.open()
+
+  } catch (err) {
+    toast.error(err.response?.data?.message || 'Booking failed')
+    setBookLoading(false)
   }
-
+}
   if (loading) return <div className="flex justify-center py-20 text-4xl">⏳</div>
   if (!vehicle) return null
 
